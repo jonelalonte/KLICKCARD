@@ -1,13 +1,17 @@
 
 <?php
-// =====================================================
-// KLICKCARD — CUSTOMER MEMBER PROFILE
-// File: customer/profile.php
-// =====================================================
+/**
+ * KLICKCARD — CUSTOMER MEMBER PROFILE
+ * File: customer/profile.php
+ *
+ * IMPORTANT:
+ * Save this file as UTF-8 (without BOM).
+ * There must be NO whitespace before this opening PHP tag.
+ */
 
 ob_start();
 
-if (session_status() === PHP_SESSION_NONE) {
+if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
 }
 
@@ -24,6 +28,15 @@ if (empty($_SESSION['user_id'])) {
 
 $uid = trim((string) $_SESSION['user_id']);
 $email = strtolower(trim((string) ($_SESSION['user_email'] ?? '')));
+
+if ($uid === '') {
+    header('Location: ../auth/login.php');
+    exit;
+}
+
+// =====================================================
+// HELPERS
+// =====================================================
 
 function h($value): string
 {
@@ -55,7 +68,8 @@ function normalizeIdentifier($value): string
 
 function transactionBelongsToUser(array $tx, string $uid, string $email): bool
 {
-    $identifiers = [];
+    $uid = normalizeIdentifier($uid);
+    $email = normalizeIdentifier($email);
 
     $fields = [
         'user_id',
@@ -67,46 +81,52 @@ function transactionBelongsToUser(array $tx, string $uid, string $email): bool
         'user_uid',
         'customer_email',
         'email',
-        'member_email'
+        'member_email',
+        'user_email'
     ];
 
     foreach ($fields as $field) {
-        if (isset($tx[$field]) && is_scalar($tx[$field])) {
-            $identifiers[] = normalizeIdentifier($tx[$field]);
-        }
-    }
-
-    // Support nested customer/user/member objects.
-    foreach (['customer', 'user', 'member'] as $group) {
-        if (!empty($tx[$group]) && is_array($tx[$group])) {
-            foreach ([
-                'uid',
-                'user_id',
-                'customer_id',
-                'id',
-                'email'
-            ] as $field) {
-                if (isset($tx[$group][$field])) {
-                    $identifiers[] = normalizeIdentifier($tx[$group][$field]);
-                }
-            }
-        }
-    }
-
-    $uid = normalizeIdentifier($uid);
-    $email = normalizeIdentifier($email);
-
-    foreach ($identifiers as $identifier) {
-        if ($identifier === '') {
+        if (!isset($tx[$field]) || !is_scalar($tx[$field])) {
             continue;
         }
 
-        if ($identifier === $uid) {
+        $value = normalizeIdentifier($tx[$field]);
+
+        if ($value !== '' && $value === $uid) {
             return true;
         }
 
-        if ($email !== '' && $identifier === $email) {
+        if ($email !== '' && $value === $email) {
             return true;
+        }
+    }
+
+    foreach (['customer', 'user', 'member'] as $group) {
+        if (empty($tx[$group]) || !is_array($tx[$group])) {
+            continue;
+        }
+
+        foreach ([
+            'uid',
+            'user_id',
+            'customer_id',
+            'member_id',
+            'id',
+            'email'
+        ] as $field) {
+            if (!isset($tx[$group][$field])) {
+                continue;
+            }
+
+            $value = normalizeIdentifier($tx[$group][$field]);
+
+            if ($value !== '' && $value === $uid) {
+                return true;
+            }
+
+            if ($email !== '' && $value === $email) {
+                return true;
+            }
         }
     }
 
@@ -122,7 +142,6 @@ function getTransactionDate($value): string
     if (is_numeric($value)) {
         $timestamp = (int) $value;
 
-        // Support milliseconds timestamps.
         if ($timestamp > 9999999999) {
             $timestamp = (int) ($timestamp / 1000);
         }
@@ -136,6 +155,9 @@ function getTransactionDate($value): string
         ? date('Y-m-d H:i:s', $timestamp)
         : '';
 }
+
+// Encode Firebase path keys safely.
+$firebaseUid = rawurlencode($uid);
 
 // =====================================================
 // DEFAULT USER PROFILE
@@ -161,14 +183,14 @@ $user = [
 // FETCH USER FROM FIREBASE
 // =====================================================
 
-$userRes = firebaseRequest("users/{$uid}", 'GET');
+$userRes = firebaseRequest("users/{$firebaseUid}", 'GET');
 
 $dbUser = [];
 
 if (
     is_array($userRes) &&
     !empty($userRes['ok']) &&
-    is_array($userRes['data'])
+    is_array($userRes['data'] ?? null)
 ) {
     $dbUser = $userRes['data'];
 
@@ -228,7 +250,7 @@ if ($user['qr_payload'] === '') {
 }
 
 if ($needsQrSave && !empty($dbUser)) {
-    firebaseRequest("users/{$uid}", 'PATCH', [
+    firebaseRequest("users/{$firebaseUid}", 'PATCH', [
         'card_number' => $user['card_number'],
         'qr_token' => $user['qr_token'],
         'qr_payload' => $user['qr_payload']
@@ -263,7 +285,6 @@ if (!is_array($allTxRes) || empty($allTxRes['ok'])) {
             continue;
         }
 
-        // Identify the transaction owner.
         $txUid = '';
 
         foreach ([
@@ -272,7 +293,8 @@ if (!is_array($allTxRes) || empty($allTxRes['ok'])) {
             'customer_id',
             'customer_uid',
             'member_id',
-            'member_uid'
+            'member_uid',
+            'user_uid'
         ] as $field) {
             if (!empty($tx[$field])) {
                 $txUid = normalizeIdentifier($tx[$field]);
@@ -280,7 +302,6 @@ if (!is_array($allTxRes) || empty($allTxRes['ok'])) {
             }
         }
 
-        // Amount aliases.
         $amount = moneyValue(
             $tx['amount']
             ?? $tx['original_amount']
@@ -320,7 +341,6 @@ if (!is_array($allTxRes) || empty($allTxRes['ok'])) {
             $finalAmt = max(0, $amount - $savedAmt);
         }
 
-        // Merchant information.
         $merchant = (string) (
             $tx['merchant_name']
             ?? $tx['merchant']
@@ -329,7 +349,6 @@ if (!is_array($allTxRes) || empty($allTxRes['ok'])) {
             ?? 'Partner Merchant'
         );
 
-        // Date information.
         $createdAt = getTransactionDate(
             $tx['created_at']
             ?? $tx['timestamp']
@@ -339,7 +358,6 @@ if (!is_array($allTxRes) || empty($allTxRes['ok'])) {
             ?? ''
         );
 
-        // Count transactions for leaderboard.
         if ($txUid !== '') {
             $usageCountByUid[$txUid] =
                 ($usageCountByUid[$txUid] ?? 0) + 1;
@@ -348,7 +366,6 @@ if (!is_array($allTxRes) || empty($allTxRes['ok'])) {
                 ($totalSavedByUid[$txUid] ?? 0) + $savedAmt;
         }
 
-        // IMPORTANT: Match using multiple supported identifiers.
         if (!transactionBelongsToUser($tx, $uid, $user['email'])) {
             continue;
         }
@@ -435,7 +452,7 @@ $topMembers = [];
 if (
     is_array($allUsersRes) &&
     !empty($allUsersRes['ok']) &&
-    is_array($allUsersRes['data'])
+    is_array($allUsersRes['data'] ?? null)
 ) {
 
     foreach ($allUsersRes['data'] as $memberKey => $m) {
@@ -528,11 +545,9 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>Member Hub | KLICKCard</title>
 
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 
     <style>
@@ -548,9 +563,7 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
             --gold: #facc15;
         }
 
-        * {
-            box-sizing: border-box;
-        }
+        * { box-sizing: border-box; }
 
         html, body {
             max-width: 100%;
@@ -671,8 +684,7 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
             font-weight: 800;
         }
 
-        .alert-item,
-        .leader-row {
+        .alert-item, .leader-row {
             background: #faf8ff;
             border: 1px solid var(--line);
             border-radius: .9rem;
@@ -717,9 +729,7 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
             transition: opacity .2s;
         }
 
-        .hub-toast.show {
-            opacity: 1;
-        }
+        .hub-toast.show { opacity: 1; }
 
         .empty-icon {
             width: 55px;
@@ -735,17 +745,9 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
         }
 
         @media(max-width:576px) {
-            .hero-member-card {
-                padding: 1.1rem!important;
-            }
-
-            .metric-value {
-                font-size: 1.25rem;
-            }
-
-            .bento-card {
-                border-radius: 1rem;
-            }
+            .hero-member-card { padding: 1.1rem!important; }
+            .metric-value { font-size: 1.25rem; }
+            .bento-card { border-radius: 1rem; }
         }
     </style>
 </head>
@@ -757,38 +759,24 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
 <main class="py-4 pb-5">
 <div class="container-xl">
 
-    <!-- MEMBER CARD -->
     <section id="overview" class="hero-member-card p-4 p-lg-5 mb-4">
         <div class="row g-4 align-items-center">
-
             <div class="col-12 col-lg-7">
-
                 <div class="d-flex align-items-center gap-3 mb-3">
-
-                    <div class="avatar-badge">
-                        <?= h($initials) ?>
-                    </div>
+                    <div class="avatar-badge"><?= h($initials) ?></div>
 
                     <div class="min-w-0">
                         <div class="d-flex flex-wrap gap-2 mb-1">
-
-                            <span class="badge rounded-pill chip-gold">
-                                <?= h($memberTier) ?>
-                            </span>
-
+                            <span class="badge rounded-pill chip-gold"><?= h($memberTier) ?></span>
                             <span class="badge rounded-pill bg-white text-dark">
                                 <?= $isActiveCard ? 'ACTIVE CARD' : h(strtoupper($cardStatus)) ?>
                             </span>
-
                             <span class="badge rounded-pill bg-dark text-warning border border-warning">
                                 KYC: <?= h($kycLabel) ?>
                             </span>
-
                         </div>
 
-                        <h1 class="h3 fw-bold mb-0 wrap-any">
-                            <?= h($user['name']) ?>
-                        </h1>
+                        <h1 class="h3 fw-bold mb-0 wrap-any"><?= h($user['name']) ?></h1>
                     </div>
                 </div>
 
@@ -802,14 +790,11 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
                 </p>
 
                 <div class="d-flex flex-wrap gap-2">
-
-                    <a href="../index.php#merchants"
-                       class="btn btn-km-gold btn-sm px-3 py-2">
+                    <a href="../index.php#merchants" class="btn btn-km-gold btn-sm px-3 py-2">
                         Explore Merchants
                     </a>
 
-                    <a href="#activity-section"
-                       class="btn btn-km-light btn-sm px-3 py-2">
+                    <a href="#activity-section" class="btn btn-km-light btn-sm px-3 py-2">
                         View Transactions
                     </a>
 
@@ -819,34 +804,24 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
                             data-kyc="<?= h($copyKycText) ?>">
                         Copy KYC
                     </button>
-
                 </div>
             </div>
 
             <div id="card-section" class="col-12 col-lg-5">
-
                 <div class="full-card-frame">
-
-                    <img src="../assets/img/card.jpg"
-                         alt="KLICKCard"
-                         class="full-card-img">
+                    <img src="../assets/img/card.jpg" alt="KLICKCard" class="full-card-img">
 
                     <div class="full-card-footer-strip">
-
                         <span class="small fw-bold text-warning text-truncate">
                             <?= h($displayCardNo) ?>
                         </span>
 
-                        <button type="button"
-                                class="btn btn-km-gold btn-sm py-1 px-2"
-                                id="btnCopyCard">
+                        <button type="button" class="btn btn-km-gold btn-sm py-1 px-2" id="btnCopyCard">
                             Copy Card
                         </button>
-
                     </div>
                 </div>
             </div>
-
         </div>
     </section>
 
@@ -859,15 +834,11 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
         </div>
     <?php endif; ?>
 
-    <!-- KPI CARDS -->
     <section class="row g-3 mb-4">
-
         <div class="col-6 col-xl-3">
             <div class="bento-card p-3 p-md-4 h-100">
                 <div class="metric-label">Total Savings</div>
-                <div class="metric-value mt-1">
-                    ₱<?= number_format($totalUserSavings, 2) ?>
-                </div>
+                <div class="metric-value mt-1">₱<?= number_format($totalUserSavings, 2) ?></div>
                 <div class="small text-muted mt-1">
                     Gross ₱<?= number_format($totalGrossSpend, 2) ?>
                     → Net ₱<?= number_format($totalNetSpend, 2) ?>
@@ -878,9 +849,7 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
         <div class="col-6 col-xl-3">
             <div class="bento-card p-3 p-md-4 h-100">
                 <div class="metric-label">Card Uses</div>
-                <div class="metric-value mt-1">
-                    <?= count($userTransactions) ?>
-                </div>
+                <div class="metric-value mt-1"><?= count($userTransactions) ?></div>
                 <div class="small text-muted mt-1">Recorded checkouts</div>
             </div>
         </div>
@@ -888,9 +857,7 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
         <div class="col-6 col-xl-3">
             <div class="bento-card p-3 p-md-4 h-100">
                 <div class="metric-label">Discount Rate</div>
-                <div class="metric-value mt-1">
-                    <?= (int) $user['discount_percent'] ?>%
-                </div>
+                <div class="metric-value mt-1"><?= (int) $user['discount_percent'] ?>%</div>
                 <div class="small text-muted mt-1">Assigned privilege</div>
             </div>
         </div>
@@ -907,71 +874,47 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
                 </div>
             </div>
         </div>
-
     </section>
 
-    <!-- MAIN CONTENT -->
     <div class="row g-4">
-
         <div class="col-12 col-xl-8">
-
             <div class="d-flex flex-column gap-4">
 
-                <!-- SAVINGS CHART -->
                 <section class="bento-card p-4">
-
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <div>
                             <h2 class="h6 fw-bold mb-0">Savings Trend</h2>
-                            <div class="small text-muted">
-                                Monthly discount savings overview
-                            </div>
+                            <div class="small text-muted">Monthly discount savings overview</div>
                         </div>
-
-                        <span class="badge rounded-pill chip-purple">
-                            Monthly
-                        </span>
+                        <span class="badge rounded-pill chip-purple">Monthly</span>
                     </div>
 
                     <div style="position:relative;height:220px;width:100%;">
                         <canvas id="savingsTrendChart"></canvas>
                     </div>
-
                 </section>
 
-                <!-- TRANSACTION HISTORY -->
                 <section id="activity-section" class="bento-card p-4">
-
                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-
                         <div>
                             <h2 class="h6 fw-bold mb-0">
                                 Transactions (<?= count($userTransactions) ?>)
                             </h2>
-
                             <div class="small text-muted">
                                 History of your discounts and net payments
                             </div>
                         </div>
 
                         <div class="d-flex flex-wrap gap-2">
-
-                            <select id="filterTx"
-                                    class="form-select form-select-sm rounded-3"
-                                    style="width:auto;">
-
+                            <select id="filterTx" class="form-select form-select-sm rounded-3" style="width:auto;">
                                 <option value="all">All</option>
                                 <option value="discounted">With Discount</option>
                                 <option value="none">No Discount</option>
-
                             </select>
 
-                            <button type="button"
-                                    class="btn btn-km-purple btn-sm px-3"
-                                    id="btnExportCsv">
+                            <button type="button" class="btn btn-km-purple btn-sm px-3" id="btnExportCsv">
                                 Export CSV
                             </button>
-
                         </div>
                     </div>
 
@@ -981,16 +924,11 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
                            placeholder="Search merchant or transaction ID...">
 
                     <?php if ($transactionError !== ''): ?>
-                        <div class="alert alert-danger small">
-                            <?= h($transactionError) ?>
-                        </div>
+                        <div class="alert alert-danger small"><?= h($transactionError) ?></div>
                     <?php endif; ?>
 
                     <div class="table-responsive">
-
-                        <table class="table table-hover align-middle hub-table mb-0"
-                               id="txHistoryTable">
-
+                        <table class="table table-hover align-middle hub-table mb-0" id="txHistoryTable">
                             <thead>
                                 <tr>
                                     <th>Merchant</th>
@@ -1003,35 +941,19 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
                             </thead>
 
                             <tbody>
-
                             <?php if (empty($userTransactions)): ?>
-
                                 <tr>
                                     <td colspan="6" class="text-center py-5">
-
-                                        <div class="empty-icon">
-                                            ₱
-                                        </div>
-
-                                        <div class="fw-bold text-dark">
-                                            No Transactions Yet
-                                        </div>
-
+                                        <div class="empty-icon">₱</div>
+                                        <div class="fw-bold text-dark">No Transactions Yet</div>
                                         <div class="small text-muted mt-1">
-                                            Your completed KLICKCard transactions
-                                            will appear here.
+                                            Your completed KLICKCard transactions will appear here.
                                         </div>
-
                                     </td>
                                 </tr>
-
                             <?php else: ?>
-
                                 <?php foreach ($userTransactions as $tx):
-
-                                    $discKind = $tx['saved_amount'] > 0
-                                        ? 'discounted'
-                                        : 'none';
+                                    $discKind = $tx['saved_amount'] > 0 ? 'discounted' : 'none';
 
                                     $shortDate = $tx['created_at'] !== ''
                                         ? date('M d, Y', strtotime($tx['created_at']))
@@ -1046,35 +968,23 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
                                         number_format($tx['final_amount'], 2, '.', ''),
                                         $tx['status']
                                     ];
-
                                 ?>
-
                                     <tr class="tx-entry"
                                         data-kind="<?= h($discKind) ?>"
                                         data-search="<?= h(strtolower($tx['merchant'] . ' ' . $tx['id'] . ' ' . $shortDate)) ?>"
                                         data-csv="<?= h(json_encode($csvRow)) ?>">
 
                                         <td>
-                                            <div class="fw-semibold small">
-                                                <?= h($tx['merchant']) ?>
-                                            </div>
-
-                                            <div class="text-muted"
-                                                 style="font-size:.72rem;">
+                                            <div class="fw-semibold small"><?= h($tx['merchant']) ?></div>
+                                            <div class="text-muted" style="font-size:.72rem;">
                                                 <?= h($tx['id']) ?>
                                             </div>
                                         </td>
 
-                                        <td class="small">
-                                            <?= h($shortDate) ?>
-                                        </td>
-
-                                        <td class="small">
-                                            ₱<?= number_format($tx['amount'], 2) ?>
-                                        </td>
+                                        <td class="small"><?= h($shortDate) ?></td>
+                                        <td class="small">₱<?= number_format($tx['amount'], 2) ?></td>
 
                                         <td class="small fw-semibold text-success">
-
                                             -₱<?= number_format($tx['saved_amount'], 2) ?>
 
                                             <?php if ($tx['discount_percent'] > 0): ?>
@@ -1082,7 +992,6 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
                                                     <?= (int) $tx['discount_percent'] ?>%
                                                 </span>
                                             <?php endif; ?>
-
                                         </td>
 
                                         <td class="small fw-bold">
@@ -1094,171 +1003,87 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
                                                 <?= h($tx['status']) ?>
                                             </span>
                                         </td>
-
                                     </tr>
-
                                 <?php endforeach; ?>
-
                             <?php endif; ?>
-
                             </tbody>
                         </table>
                     </div>
-
                 </section>
-
             </div>
         </div>
 
-        <!-- RIGHT SIDEBAR -->
         <div class="col-12 col-xl-4">
-
             <div class="d-flex flex-column gap-4">
 
-                <!-- DISCOUNT ALERTS -->
                 <section class="bento-card p-4">
-
                     <div class="d-flex justify-content-between align-items-center mb-3">
-
-                        <h2 class="h6 fw-bold mb-0">
-                            Discount Alerts
-                        </h2>
-
-                        <span class="badge rounded-pill chip-gold">
-                            <?= count($notifications) ?>
-                        </span>
-
+                        <h2 class="h6 fw-bold mb-0">Discount Alerts</h2>
+                        <span class="badge rounded-pill chip-gold"><?= count($notifications) ?></span>
                     </div>
 
                     <?php if (empty($notifications)): ?>
-
-                        <p class="small text-muted mb-0">
-                            No discount alerts yet.
-                        </p>
-
+                        <p class="small text-muted mb-0">No discount alerts yet.</p>
                     <?php else: ?>
-
                         <div class="d-flex flex-column gap-2">
-
                             <?php foreach ($notifications as $n): ?>
-
                                 <div class="alert-item">
-
                                     <div class="d-flex justify-content-between align-items-start gap-2">
-
-                                        <div class="fw-semibold small wrap-any">
-                                            <?= h($n['title']) ?>
-                                        </div>
-
-                                        <span class="badge rounded-pill chip-purple">
-                                            <?= h($n['badge']) ?>
-                                        </span>
-
+                                        <div class="fw-semibold small wrap-any"><?= h($n['title']) ?></div>
+                                        <span class="badge rounded-pill chip-purple"><?= h($n['badge']) ?></span>
                                     </div>
 
-                                    <div class="small text-muted mt-1 wrap-any">
-                                        <?= h($n['message']) ?>
-                                    </div>
-
-                                    <div class="text-muted mt-1"
-                                         style="font-size:.7rem;">
-                                        <?= h($n['time']) ?>
-                                    </div>
-
+                                    <div class="small text-muted mt-1 wrap-any"><?= h($n['message']) ?></div>
+                                    <div class="text-muted mt-1" style="font-size:.7rem;"><?= h($n['time']) ?></div>
                                 </div>
-
                             <?php endforeach; ?>
-
                         </div>
-
                     <?php endif; ?>
-
                 </section>
 
-                <!-- TOP MEMBERS -->
                 <section id="leaderboard-section" class="bento-card p-4">
-
                     <div class="d-flex justify-content-between align-items-center mb-3">
-
-                        <h2 class="h6 fw-bold mb-0">
-                            Top Members
-                        </h2>
-
-                        <span class="badge rounded-pill chip-purple">
-                            Top <?= count($topMembers) ?>
-                        </span>
-
+                        <h2 class="h6 fw-bold mb-0">Top Members</h2>
+                        <span class="badge rounded-pill chip-purple">Top <?= count($topMembers) ?></span>
                     </div>
 
                     <?php if (empty($topMembers)): ?>
-
-                        <p class="small text-muted mb-0">
-                            No member leaderboard data available.
-                        </p>
-
+                        <p class="small text-muted mb-0">No member leaderboard data available.</p>
                     <?php else: ?>
-
                         <div class="d-flex flex-column gap-2">
-
                             <?php foreach ($topMembers as $i => $tm):
-
-                                $isCurrent = (
-                                    $tm['uid'] === normalizeIdentifier($uid)
-                                );
-
+                                $isCurrent = ($tm['uid'] === normalizeIdentifier($uid));
                             ?>
-
                                 <div class="leader-row <?= $isCurrent ? 'is-me' : '' ?> d-flex justify-content-between align-items-center gap-2">
-
                                     <div class="min-w-0">
-
                                         <div class="small fw-bold text-truncate">
-
-                                            #<?= $i + 1 ?>
-                                            <?= h($tm['name']) ?>
+                                            #<?= $i + 1 ?> <?= h($tm['name']) ?>
 
                                             <?php if ($isCurrent): ?>
-                                                <span class="badge rounded-pill chip-purple ms-1">
-                                                    YOU
-                                                </span>
+                                                <span class="badge rounded-pill chip-purple ms-1">YOU</span>
                                             <?php endif; ?>
-
                                         </div>
 
-                                        <div class="text-muted"
-                                             style="font-size:.72rem;">
-
+                                        <div class="text-muted" style="font-size:.72rem;">
                                             <?= (int) $tm['uses'] ?> uses
                                             &bull;
                                             Saved ₱<?= number_format((float) $tm['saved'], 2) ?>
-
                                         </div>
-
                                     </div>
 
                                     <?php if ($tm['discount_percent'] > 0): ?>
-
                                         <span class="badge rounded-pill chip-gold">
                                             <?= (int) $tm['discount_percent'] ?>%
                                         </span>
-
                                     <?php endif; ?>
-
                                 </div>
-
                             <?php endforeach; ?>
-
                         </div>
-
                     <?php endif; ?>
-
                 </section>
-
             </div>
         </div>
-
     </div>
-
 </div>
 </main>
 
@@ -1268,7 +1093,6 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
 
 <script>
 (function () {
-
     const toastEl = document.getElementById('hubToast');
     let toastTimer = null;
 
@@ -1278,74 +1102,49 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
         toastEl.textContent = msg;
         toastEl.classList.add('show');
 
-        if (toastTimer) {
-            clearTimeout(toastTimer);
-        }
+        if (toastTimer) clearTimeout(toastTimer);
 
         toastTimer = setTimeout(() => {
             toastEl.classList.remove('show');
         }, 2200);
     }
 
-    // =================================================
-    // COPY TEXT
-    // =================================================
-
     async function copyText(text, successMsg) {
-
         if (!text) return;
 
         try {
-
             if (navigator.clipboard && navigator.clipboard.writeText) {
-
                 await navigator.clipboard.writeText(text);
-
             } else {
-
                 const ta = document.createElement('textarea');
-
                 ta.value = text;
                 ta.style.position = 'fixed';
                 ta.style.opacity = '0';
-
                 document.body.appendChild(ta);
-
                 ta.select();
                 document.execCommand('copy');
-
                 document.body.removeChild(ta);
             }
 
             showToast(successMsg);
-
         } catch (error) {
-
             showToast('Unable to copy to clipboard.');
-
         }
     }
 
     document.getElementById('btnCopyCard')?.addEventListener('click', () => {
-
         copyText(
             <?= json_encode($displayCardNo) ?>,
             'Card number copied!'
         );
-
     });
 
     document.getElementById('btnCopyKyc')?.addEventListener('click', (e) => {
-
         const value = e.currentTarget.getAttribute('data-kyc') || '';
-
         copyText(value, 'KYC details copied!');
-
     });
 
-    // =================================================
     // TRANSACTION SEARCH AND FILTER
-    // =================================================
 
     const filterSelect = document.getElementById('filterTx');
     const searchInput = document.getElementById('searchTx');
@@ -1355,7 +1154,6 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
     );
 
     function applyTxFilter() {
-
         const kind = filterSelect ? filterSelect.value : 'all';
 
         const query = searchInput
@@ -1363,31 +1161,22 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
             : '';
 
         rows.forEach(row => {
-
             const rowKind = row.getAttribute('data-kind') || 'none';
             const searchData = row.getAttribute('data-search') || '';
 
-            const matchKind =
-                kind === 'all' || kind === rowKind;
+            const matchKind = kind === 'all' || kind === rowKind;
+            const matchQuery = query === '' || searchData.includes(query);
 
-            const matchQuery =
-                query === '' || searchData.includes(query);
-
-            row.style.display =
-                matchKind && matchQuery ? '' : 'none';
-
+            row.style.display = matchKind && matchQuery ? '' : 'none';
         });
     }
 
     filterSelect?.addEventListener('change', applyTxFilter);
     searchInput?.addEventListener('input', applyTxFilter);
 
-    // =================================================
-    // EXPORT TRANSACTIONS CSV
-    // =================================================
+    // EXPORT CSV
 
     document.getElementById('btnExportCsv')?.addEventListener('click', () => {
-
         const headers = [
             'ID',
             'Merchant',
@@ -1401,15 +1190,12 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
         const lines = [headers.join(',')];
 
         rows.forEach(row => {
-
             if (row.style.display === 'none') return;
 
             const raw = row.getAttribute('data-csv');
-
             if (!raw) return;
 
             try {
-
                 const columns = JSON.parse(raw);
 
                 lines.push(
@@ -1417,9 +1203,7 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
                         '"' + String(value ?? '').replace(/"/g, '""') + '"'
                     ).join(',')
                 );
-
             } catch (error) {}
-
         });
 
         if (lines.length === 1) {
@@ -1433,72 +1217,49 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
         );
 
         const url = URL.createObjectURL(blob);
-
         const a = document.createElement('a');
 
         a.href = url;
         a.download = 'klickcard-transactions.csv';
 
         document.body.appendChild(a);
-
         a.click();
-
         document.body.removeChild(a);
+
         URL.revokeObjectURL(url);
-
         showToast('CSV exported!');
-
     });
 
-    // =================================================
     // SAVINGS TREND CHART
-    // =================================================
 
     const ctx = document.getElementById('savingsTrendChart');
 
     if (ctx && typeof Chart !== 'undefined') {
-
         const labels = <?= json_encode($chartLabels) ?>;
         const values = <?= json_encode($chartSavings) ?>;
 
         new Chart(ctx, {
-
             type: 'line',
 
             data: {
-
                 labels: labels.length ? labels : ['No Data'],
 
                 datasets: [{
-
                     label: 'Savings (₱)',
-
                     data: values.length ? values : [0],
-
                     borderColor: '#6d28d9',
-
                     backgroundColor: 'rgba(109,40,217,.14)',
-
                     borderWidth: 2.5,
-
                     fill: true,
-
                     tension: .35,
-
                     pointBackgroundColor: '#facc15',
-
                     pointBorderColor: '#4c1d95',
-
                     pointRadius: 4
-
                 }]
-
             },
 
             options: {
-
                 responsive: true,
-
                 maintainAspectRatio: false,
 
                 plugins: {
@@ -1508,25 +1269,18 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
                 },
 
                 scales: {
-
                     y: {
                         beginAtZero: true
                     }
-
                 }
-
             }
-
         });
-
     }
-
 })();
 </script>
 
 </body>
 </html>
-
 <?php
 if (ob_get_level() > 0) {
     ob_end_flush();
