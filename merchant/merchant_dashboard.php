@@ -767,6 +767,7 @@ tbody tr:hover td{background:#fbf9fe}
 </style>
 </head>
 <body>
+<?php require_once __DIR__ . '/../includes/header.php'; ?>
 
 <main class="merchant-page">
     <div class="page-heading">
@@ -1017,6 +1018,8 @@ tbody tr:hover td{background:#fbf9fe}
     </section>
 </main>
 
+<?php require_once __DIR__ . '/../includes/footer.php'; ?>
+
 <div class="slip-backdrop" id="slipModal" aria-hidden="true">
     <div class="slip-box">
         <div class="slip-head">
@@ -1246,7 +1249,6 @@ tbody tr:hover td{background:#fbf9fe}
     clearVerifiedBtn.addEventListener('click', clearVerified);
     updateCalculator();
 
-    // Transaction search
     const txSearchInput = document.getElementById('txSearchInput');
     if (txSearchInput) {
         txSearchInput.addEventListener('input', () => {
@@ -1257,7 +1259,6 @@ tbody tr:hover td{background:#fbf9fe}
         });
     }
 
-    // Slip modal
     const slipModal = document.getElementById('slipModal');
     const slipBody = document.getElementById('slipBody');
     const closeSlipBtn = document.getElementById('closeSlipBtn');
@@ -1286,7 +1287,6 @@ tbody tr:hover td{background:#fbf9fe}
         if (e.target === slipModal) slipModal.classList.remove('open');
     });
 
-    // Auto-start camera only outside Messenger WebView if desired
     const isMessenger = /FBAN|FBAV|Messenger/i.test(navigator.userAgent || '');
     if (!isMessenger) {
         startScanner();
