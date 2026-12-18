@@ -1,19 +1,24 @@
-
 <?php
 /**
  * KLICKCARD — CUSTOMER MEMBER PROFILE
  * File: customer/profile.php
  *
  * IMPORTANT:
- * Save this file as UTF-8 (without BOM).
- * There must be NO whitespace before this opening PHP tag.
+ * Save as UTF-8 WITHOUT BOM.
+ * No whitespace before this opening PHP tag.
  */
 
-ob_start();
+// =====================================================
+// SESSION — MUST RUN BEFORE ANY OUTPUT
+// =====================================================
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
 }
+
+// =====================================================
+// FIREBASE CONFIGURATION
+// =====================================================
 
 require_once __DIR__ . '/../config/firebase.php';
 
@@ -156,7 +161,10 @@ function getTransactionDate($value): string
         : '';
 }
 
-// Encode Firebase path keys safely.
+// =====================================================
+// FIREBASE UID
+// =====================================================
+
 $firebaseUid = rawurlencode($uid);
 
 // =====================================================
@@ -256,6 +264,10 @@ if ($needsQrSave && !empty($dbUser)) {
         'qr_payload' => $user['qr_payload']
     ]);
 }
+
+// =====================================================
+// UPDATE SESSION PROFILE
+// =====================================================
 
 $_SESSION['user_name'] = $user['name'];
 $_SESSION['card_status'] = $user['card_status'];
@@ -1281,7 +1293,3 @@ $initials = strtoupper(substr($user['name'] ?: 'M', 0, 1));
 
 </body>
 </html>
-<?php
-if (ob_get_level() > 0) {
-    ob_end_flush();
-}
