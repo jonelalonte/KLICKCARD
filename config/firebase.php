@@ -9,25 +9,52 @@
 // =============================================
 
 if (!defined('FIREBASE_URL')) {
+    $envFirebaseUrl = getenv('FIREBASE_URL') ?: ($_ENV['FIREBASE_URL'] ?? '');
     define(
         'FIREBASE_URL',
-        'https://klickcard-default-rtdb.firebaseio.com'
+        $envFirebaseUrl !== ''
+            ? $envFirebaseUrl
+            : 'https://klickcard-default-rtdb.firebaseio.com'
     );
 }
 
 // =============================================
-// SSL CERTIFICATE CONFIGURATION
+// SSL CERTIFICATE AUTO-DETECTION
 // =============================================
 
-$sslCertificate = 'C:/php/extras/ssl/cacert.pem';
+if (!function_exists('resolveFirebaseCaBundle')) {
+    function resolveFirebaseCaBundle(): ?string
+    {
+        $candidates = [
+            getenv('FIREBASE_CA_BUNDLE') ?: '',
+            ini_get('curl.cainfo') ?: '',
+            ini_get('openssl.cafile') ?: '',
+            '/etc/ssl/certs/ca-certificates.crt',
+            '/etc/pki/tls/certs/ca-bundle.crt',
+            '/etc/ssl/ca-bundle.pem',
+            'C:/xampp/php/extras/ssl/cacert.pem',
+            'C:/php/extras/ssl/cacert.pem',
+        ];
 
-if (file_exists($sslCertificate) && is_readable($sslCertificate)) {
+        foreach ($candidates as $path) {
+            if ($path !== '' && is_file($path) && is_readable($path)) {
+                return $path;
+            }
+        }
+
+        return null;
+    }
+}
+
+$resolvedCaBundle = resolveFirebaseCaBundle();
+
+if ($resolvedCaBundle !== null) {
     if (!ini_get('curl.cainfo')) {
-        ini_set('curl.cainfo', $sslCertificate);
+        @ini_set('curl.cainfo', $resolvedCaBundle);
     }
 
     if (!ini_get('openssl.cafile')) {
-        ini_set('openssl.cafile', $sslCertificate);
+        @ini_set('openssl.cafile', $resolvedCaBundle);
     }
 }
 
@@ -96,25 +123,10 @@ if (!function_exists('firebaseRequest')) {
         }
 
         // =========================================
-        // SSL CERTIFICATE VALIDATION
+        // SSL CERTIFICATE RESOLUTION
         // =========================================
 
-        $sslCertificate = 'C:/php/extras/ssl/cacert.pem';
-        $hasExplicitCert = file_exists($sslCertificate) && is_readable($sslCertificate);
-        $hasIniCert = (bool) (ini_get('curl.cainfo') ?: ini_get('openssl.cafile'));
-
-        if (!$hasExplicitCert && !$hasIniCert) {
-            return [
-                'ok' => false,
-                'status' => 0,
-                'data' => null,
-                'error' =>
-                    'SSL Certificate missing or unreadable: ' .
-                    $sslCertificate .
-                    ' | PHP INI: ' .
-                    (php_ini_loaded_file() ?: 'Not Found')
-            ];
-        }
+        $caBundle = resolveFirebaseCaBundle();
 
         // =========================================
         // CURL CONNECTION
@@ -156,8 +168,8 @@ if (!function_exists('firebaseRequest')) {
                 CURLOPT_FOLLOWLOCATION => false,
             ];
 
-            if ($hasExplicitCert) {
-                $options[CURLOPT_CAINFO] = $sslCertificate;
+            if ($caBundle !== null) {
+                $options[CURLOPT_CAINFO] = $caBundle;
             }
 
             if ($jsonBody !== null) {
@@ -190,7 +202,7 @@ if (!function_exists('firebaseRequest')) {
                         ' | PHP: ' . PHP_VERSION .
                         ' | INI: ' .
                         (php_ini_loaded_file() ?: 'Not Found') .
-                        ' | CAINFO: ' . ($hasExplicitCert ? $sslCertificate : (ini_get('curl.cainfo') ?: 'Default'))
+                        ' | CAINFO: ' . ($caBundle ?? 'System Default')
                 ];
             }
 
@@ -230,8 +242,8 @@ if (!function_exists('firebaseRequest')) {
                 'verify_peer_name' => true,
             ];
 
-            if ($hasExplicitCert) {
-                $sslContext['cafile'] = $sslCertificate;
+            if ($caBundle !== null) {
+                $sslContext['cafile'] = $caBundle;
             }
 
             $contextOptions = [
