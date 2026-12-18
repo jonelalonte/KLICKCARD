@@ -519,8 +519,17 @@ $customerServedCount = count($uniqueCustomers);
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
 
-<!-- QR SCANNER LIBRARY -->
-<script src="https://unpkg.com/html5-qrcode"></script>
+<!-- QR SCANNER LIBRARY WITH FALLBACK -->
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" onerror="loadQrFallback()"></script>
+<script>
+function loadQrFallback() {
+    if (document.getElementById('qrFallbackScript')) return;
+    const s = document.createElement('script');
+    s.id = 'qrFallbackScript';
+    s.src = 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js';
+    document.head.appendChild(s);
+}
+</script>
 
 <style>
 :root {
@@ -885,7 +894,7 @@ tbody tr:hover td{background:#fbf9fe}
                     <span class="panel-icon"><i class="fa-solid fa-qrcode"></i></span>
                     <div>
                         <h3>Customer QR Scanner</h3>
-                        <p>Use Chrome/external browser for best live camera focus.</p>
+                        <p>Use Chrome/Safari over HTTPS for best live camera focus.</p>
                     </div>
                 </div>
             </div>
@@ -1137,12 +1146,27 @@ tbody tr:hover td{background:#fbf9fe}
         isHandlingScan = false;
     }
 
+    async function waitForHtml5Qr(timeoutMs = 2500) {
+        const start = Date.now();
+        while (typeof Html5Qrcode === 'undefined' && (Date.now() - start) < timeoutMs) {
+            await new Promise(r => setTimeout(r, 120));
+        }
+        return typeof Html5Qrcode !== 'undefined';
+    }
+
     async function startScanner() {
-        if (typeof Html5Qrcode === 'undefined') {
-            setScannerState('failed', 'QR library failed to load.');
+        if (isScanning) return;
+
+        if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            setScannerState('failed', 'HTTPS and a modern browser (Chrome/Safari) are required for camera access.');
             return;
         }
-        if (isScanning) return;
+
+        const ready = await waitForHtml5Qr();
+        if (!ready) {
+            setScannerState('failed', 'QR library failed to load. Use Upload QR Image.');
+            return;
+        }
 
         if (!html5QrCode) {
             html5QrCode = new Html5Qrcode('reader', { verbose: false });
@@ -1160,24 +1184,35 @@ tbody tr:hover td{background:#fbf9fe}
             experimentalFeatures: { useBarCodeDetectorIfSupported: true }
         };
 
-        setScannerState('scanning', 'Scanning customer QR code...');
+        let cameraSource = { facingMode: { ideal: 'environment' } };
+        try {
+            const cameras = await Html5Qrcode.getCameras();
+            if (Array.isArray(cameras) && cameras.length > 0) {
+                const backCam = cameras.find(c => /back|rear|environment/i.test(c.label || ''));
+                cameraSource = backCam ? backCam.id : cameras[cameras.length - 1].id;
+            }
+        } catch (_) {}
+
+        setScannerState('scanning', 'Requesting camera permission...');
         startScanBtn.disabled = true;
 
         try {
             await html5QrCode.start(
-                { facingMode: { ideal: 'environment' } },
+                cameraSource,
                 qrConfig,
                 (decodedText) => { handleDecodedQr(decodedText); },
                 () => {}
             );
             isScanning = true;
             stopScanBtn.disabled = false;
+            setScannerState('scanning', 'Camera active — align customer QR code.');
         } catch (err) {
             isScanning = false;
             startScanBtn.disabled = false;
             stopScanBtn.disabled = true;
+            const name = (err && err.name) ? err.name : 'CameraError';
             const msg = (err && err.message) ? err.message : 'Camera permission blocked or unavailable.';
-            setScannerState('failed', 'Camera error: ' + msg);
+            setScannerState('failed', 'Camera error (' + name + '): ' + msg);
         }
     }
 
@@ -1203,6 +1238,13 @@ tbody tr:hover td{background:#fbf9fe}
     qrFileInput.addEventListener('change', async (e) => {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
+
+        const ready = await waitForHtml5Qr();
+        if (!ready) {
+            setScannerState('failed', 'QR library failed to load.');
+            return;
+        }
+
         if (!html5QrCode) {
             html5QrCode = new Html5Qrcode('reader', { verbose: false });
         }
