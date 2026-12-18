@@ -1372,6 +1372,83 @@ tbody tr:last-child td { border-bottom: none; }
     .right-col { grid-template-columns: 1fr; }
     .detail-grid { grid-template-columns: 1fr; }
 }
+
+@media (max-width: 1180px) {
+    .app-grid,
+    .app-grid.sidebar-collapsed {
+        grid-template-columns: 220px minmax(0, 1fr);
+        padding: 18px 16px 44px;
+    }
+    .right-col {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+    }
+    .kpi-row {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 820px) {
+    .topbar {
+        flex-wrap: wrap;
+        padding: 12px 14px;
+        gap: 10px;
+    }
+    .brand-box {
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+    .top-search {
+        order: 3;
+        flex: 1 1 100%;
+        max-width: 100%;
+    }
+    .app-grid,
+    .app-grid.sidebar-collapsed {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 14px;
+        padding: 14px 12px 36px;
+    }
+    .sidebar {
+        position: static;
+        width: 100%;
+    }
+    .app-grid.sidebar-collapsed .sidebar {
+        display: none;
+    }
+    .right-col {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .form-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .notif-menu {
+        top: 60px;
+        right: 12px;
+        left: 12px;
+        width: auto;
+    }
+}
+
+@media (max-width: 560px) {
+    .kpi-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+    .kpi-val {
+        font-size: 16px;
+    }
+    .panel {
+        padding: 15px 14px;
+        border-radius: 15px;
+    }
+    .mini-search {
+        width: 100%;
+        min-width: 0;
+    }
+}
 </style>
 </head>
 <body>
