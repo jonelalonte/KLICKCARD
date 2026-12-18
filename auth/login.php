@@ -344,6 +344,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             transform: translateY(-1px);
         }
 
+        /* Password eye toggle */
+        .password-wrap {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+
+        .password-wrap .form-control {
+            padding-right: 44px;
+        }
+
+        .toggle-password-btn {
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 32px;
+            height: 32px;
+            border: none;
+            background: transparent;
+            color: var(--text-muted);
+            border-radius: 8px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: color 0.2s ease, background-color 0.2s ease;
+        }
+
+        .toggle-password-btn:hover,
+        .toggle-password-btn:focus-visible {
+            color: var(--purple-main);
+            background-color: rgba(76, 36, 138, 0.08);
+            outline: none;
+        }
+
+        .toggle-password-btn svg {
+            width: 18px;
+            height: 18px;
+            display: block;
+        }
+
         .btn-submit {
             position: relative;
             overflow: hidden;
@@ -558,7 +600,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     <div class="form-group">
                         <label for="password">Password</label>
-                        <input type="password" id="password" name="password" class="form-control" placeholder="Enter your password" required>
+                        <div class="password-wrap">
+                            <input type="password" id="password" name="password" class="form-control" placeholder="Enter your password" required>
+                            <button type="button" class="toggle-password-btn" id="togglePasswordBtn" aria-label="Show password" aria-pressed="false" title="Show password">
+                                <!-- Eye (shown when password is hidden) -->
+                                <svg id="iconEyeOpen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"></path>
+                                    <circle cx="12" cy="12" r="3"></circle>
+                                </svg>
+                                <!-- Eye-off (shown when password is visible) -->
+                                <svg id="iconEyeClosed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none;">
+                                    <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.77 21.77 0 0 1 5.06-5.94"></path>
+                                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 5c7 0 11 7 11 7a21.78 21.78 0 0 1-3.17 4.42"></path>
+                                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"></path>
+                                    <line x1="1" y1="1" x2="23" y2="23"></line>
+                                </svg>
+                            </button>
+                        </div>
                     </div>
 
                     <button type="submit" class="btn-submit">Login</button>
@@ -592,6 +650,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             stage.addEventListener('pointerleave', function () {
                 card.style.transform = '';
                 card.style.animation = 'kcTiltFloat 6.5s ease-in-out infinite';
+            });
+        })();
+
+        // Show/hide password toggle
+        (function () {
+            const input = document.getElementById('password');
+            const btn = document.getElementById('togglePasswordBtn');
+            const eyeOpen = document.getElementById('iconEyeOpen');
+            const eyeClosed = document.getElementById('iconEyeClosed');
+            if (!input || !btn || !eyeOpen || !eyeClosed) return;
+
+            btn.addEventListener('click', function () {
+                const isHidden = input.type === 'password';
+                input.type = isHidden ? 'text' : 'password';
+                btn.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
+                btn.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+                btn.setAttribute('title', isHidden ? 'Hide password' : 'Show password');
+                eyeOpen.style.display = isHidden ? 'none' : 'block';
+                eyeClosed.style.display = isHidden ? 'block' : 'none';
             });
         })();
     </script>
