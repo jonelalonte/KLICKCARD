@@ -2,7 +2,7 @@
 // =====================================================
 // KLICKCARD — MERCHANT DASHBOARD
 // Customer QR Scanner + Discount Transaction
-// File: merchant/dashboard.php
+// File: merchant/merchant_dashboard.php
 // =====================================================
 
 ob_start();
@@ -566,22 +566,6 @@ button,a{-webkit-tap-highlight-color:transparent}
     padding:30px 28px 60px;
 }
 
-.page-heading{
-    display:flex;
-    justify-content:space-between;
-    align-items:center;
-    gap:20px;
-    margin-bottom:25px;
-}
-.heading-title h1{margin:0;font-size:25px;font-weight:900;letter-spacing:-.8px}
-.heading-title p{margin:7px 0 0;color:var(--muted);font-size:12px}
-.heading-badge{
-    display:inline-flex;align-items:center;gap:8px;padding:10px 14px;
-    background:#fff;border:1px solid var(--border);border-radius:30px;
-    color:var(--primary);font-size:11px;font-weight:800;
-}
-.heading-badge i{color:var(--gold)}
-
 .hero{
     position:relative;display:flex;align-items:center;justify-content:space-between;
     gap:25px;overflow:hidden;padding:35px;margin-bottom:25px;color:white;border-radius:23px;
@@ -603,12 +587,6 @@ button,a{-webkit-tap-highlight-color:transparent}
     background:rgba(255,255,255,.08);border-radius:12px;color:white;font-size:11px;line-height:1.8;
 }
 .merchant-info strong{color:var(--gold)}
-.btn-hero{
-    display:inline-flex;align-items:center;justify-content:center;gap:9px;
-    padding:13px 18px;border-radius:11px;background:var(--gold);
-    color:#281a38;font-size:11px;font-weight:900;text-decoration:none;
-}
-.btn-hero:hover{background:#ffe17a}
 
 .status-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:30px;font-size:9px;font-weight:900;text-transform:uppercase}
 .status-dot{width:7px;height:7px;border-radius:50%;background:currentColor}
@@ -676,11 +654,61 @@ button,a{-webkit-tap-highlight-color:transparent}
 .scanner-status.failed{background:#fff0f2;color:#b4233b}
 .scanner-status.failed .status-light{background:#c33d54}
 
-#reader{
-    width:100%;min-height:260px;overflow:hidden;
-    border:1px dashed #cdbce4;border-radius:14px;background:#faf8fd;
+.reader-shell{
+    position:relative;
+    width:100%;
+    min-height:280px;
+    border:1px dashed #cdbce4;
+    border-radius:14px;
+    background:#140b22;
+    overflow:visible;
 }
-#reader video{border-radius:12px;object-fit:cover}
+#reader{
+    width:100%;
+    min-height:280px;
+    border-radius:14px;
+    overflow:hidden;
+}
+#reader video,
+#reader canvas{
+    display:block !important;
+    width:100% !important;
+    height:auto !important;
+    min-height:250px;
+    border-radius:12px;
+    object-fit:cover;
+}
+.scan-guide{
+    pointer-events:none;
+    position:absolute;
+    inset:0;
+    display:none;
+    align-items:center;
+    justify-content:center;
+    z-index:5;
+}
+.reader-shell.active .scan-guide{display:flex}
+.scan-guide-box{
+    width:200px;
+    height:200px;
+    border:2px solid var(--gold);
+    border-radius:16px;
+    box-shadow:0 0 0 9999px rgba(14,7,26,.32);
+    position:relative;
+}
+.scan-guide-label{
+    position:absolute;
+    bottom:-28px;
+    left:50%;
+    transform:translateX(-50%);
+    white-space:nowrap;
+    padding:4px 10px;
+    border-radius:999px;
+    background:rgba(24,13,39,.88);
+    color:var(--gold);
+    font-size:10px;
+    font-weight:800;
+}
 #reader__dashboard_section_csr button,#reader button{
     border:0!important;border-radius:8px!important;background:var(--primary)!important;
     color:white!important;padding:8px 12px!important;font-size:11px!important;cursor:pointer!important;
@@ -750,12 +778,10 @@ tbody tr:hover td{background:#fbf9fe}
 @media(max-width:1100px){.workspace{grid-template-columns:1fr}}
 @media(max-width:700px){
     .merchant-page{padding:20px 13px 35px}
-    .page-heading{align-items:flex-start;flex-direction:column}
-    .heading-title h1{font-size:22px}
     .hero{align-items:flex-start;flex-direction:column;padding:24px 20px;border-radius:17px}
     .hero h2{font-size:25px}
     .hero-actions{width:100%}
-    .merchant-info,.btn-hero{width:100%}
+    .merchant-info{width:100%}
     .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
     .stat-card{padding:15px}
     .stat-label{font-size:8px}
@@ -904,7 +930,14 @@ tbody tr:hover td{background:#fbf9fe}
                 <span id="scannerStatusText">Ready to scan customer QR code.</span>
             </div>
 
-            <div id="reader"></div>
+            <div class="reader-shell" id="readerShell">
+                <div id="reader"></div>
+                <div class="scan-guide" aria-hidden="true">
+                    <div class="scan-guide-box">
+                        <span class="scan-guide-label">Scanning QR Code...</span>
+                    </div>
+                </div>
+            </div>
 
             <p class="scanner-help">
                 Kung naka-Messenger browser ka o may screen glare, gamitin ang <strong>Upload QR Image</strong> sa ibaba.
@@ -1039,6 +1072,7 @@ tbody tr:hover td{background:#fbf9fe}
     const directoryByUid = {};
     customerDirectory.forEach(c => { directoryByUid[c.uid] = c; });
 
+    const readerShell = document.getElementById('readerShell');
     const scannerStatus = document.getElementById('scannerStatus');
     const scannerStatusText = document.getElementById('scannerStatusText');
     const startScanBtn = document.getElementById('startScanBtn');
@@ -1154,6 +1188,19 @@ tbody tr:hover td{background:#fbf9fe}
         return typeof Html5Qrcode !== 'undefined';
     }
 
+    async function unlockVideoPreview() {
+        const vid = document.querySelector('#reader video');
+        if (!vid) return false;
+        vid.setAttribute('playsinline', 'true');
+        vid.setAttribute('autoplay', 'true');
+        vid.muted = true;
+        vid.style.display = 'block';
+        vid.style.width = '100%';
+        vid.style.height = 'auto';
+        try { await vid.play(); } catch (_) {}
+        return vid.videoWidth > 0 || vid.readyState >= 2;
+    }
+
     async function startScanner() {
         if (isScanning) return;
 
@@ -1173,15 +1220,9 @@ tbody tr:hover td{background:#fbf9fe}
         }
 
         const qrConfig = {
-            fps: 15,
-            qrbox: (vw, vh) => {
-                const edge = Math.floor(Math.min(vw, vh) * 0.72);
-                const size = Math.max(180, edge);
-                return { width: size, height: size };
-            },
-            aspectRatio: 1.0,
-            disableFlip: false,
-            experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+            fps: 12,
+            qrbox: { width: 220, height: 220 },
+            disableFlip: false
         };
 
         let cameraSource = { facingMode: { ideal: 'environment' } };
@@ -1205,9 +1246,18 @@ tbody tr:hover td{background:#fbf9fe}
             );
             isScanning = true;
             stopScanBtn.disabled = false;
-            setScannerState('scanning', 'Camera active — align customer QR code.');
+            readerShell?.classList.add('active');
+
+            const hasFrames = await unlockVideoPreview();
+            setScannerState(
+                'scanning',
+                hasFrames
+                    ? 'Camera live — itapat ang QR sa loob ng box.'
+                    : 'Camera active — naghihintay ng video frame...'
+            );
         } catch (err) {
             isScanning = false;
+            readerShell?.classList.remove('active');
             startScanBtn.disabled = false;
             stopScanBtn.disabled = true;
             const name = (err && err.name) ? err.name : 'CameraError';
@@ -1217,6 +1267,7 @@ tbody tr:hover td{background:#fbf9fe}
     }
 
     async function stopScanner() {
+        readerShell?.classList.remove('active');
         if (!html5QrCode || !isScanning) {
             isScanning = false;
             startScanBtn.disabled = false;
