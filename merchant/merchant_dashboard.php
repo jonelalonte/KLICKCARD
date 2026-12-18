@@ -556,7 +556,7 @@ body{
     color:var(--text);
     font-family:Inter,Arial,sans-serif;
 }
-button,input{font:inherit}
+button,input,select{font:inherit}
 button,a{-webkit-tap-highlight-color:transparent}
 
 .merchant-page{
@@ -645,7 +645,7 @@ button,a{-webkit-tap-highlight-color:transparent}
 
 /* CUSTOMER QR SCANNER */
 .scanner-panel{display:flex;flex-direction:column}
-.scanner-status{display:flex;align-items:center;gap:8px;padding:11px 13px;margin-bottom:14px;border-radius:10px;background:#f5f1fa;color:var(--primary);font-size:10px;font-weight:800}
+.scanner-status{display:flex;align-items:center;gap:8px;padding:11px 13px;margin-bottom:12px;border-radius:10px;background:#f5f1fa;color:var(--primary);font-size:10px;font-weight:800}
 .scanner-status .status-light{width:8px;height:8px;border-radius:50%;background:#a69ab6}
 .scanner-status.scanning{background:#fff8e5;color:#8b6500}
 .scanner-status.scanning .status-light{background:#e6a900;box-shadow:0 0 0 4px rgba(230,169,0,.12)}
@@ -654,60 +654,32 @@ button,a{-webkit-tap-highlight-color:transparent}
 .scanner-status.failed{background:#fff0f2;color:#b4233b}
 .scanner-status.failed .status-light{background:#c33d54}
 
+.camera-picker{margin-bottom:12px}
+.camera-picker select{height:40px;font-size:11px}
+
 .reader-shell{
     position:relative;
     width:100%;
-    min-height:280px;
+    max-width:420px;
+    aspect-ratio:1 / 1;
+    margin:0 auto;
     border:1px dashed #cdbce4;
     border-radius:14px;
     background:#140b22;
-    overflow:visible;
-}
-#reader{
-    width:100%;
-    min-height:280px;
-    border-radius:14px;
     overflow:hidden;
+}
+#reader,
+#reader > div{
+    width:100% !important;
+    height:100% !important;
 }
 #reader video,
 #reader canvas{
     display:block !important;
     width:100% !important;
-    height:auto !important;
-    min-height:250px;
+    height:100% !important;
     border-radius:12px;
-    object-fit:cover;
-}
-.scan-guide{
-    pointer-events:none;
-    position:absolute;
-    inset:0;
-    display:none;
-    align-items:center;
-    justify-content:center;
-    z-index:5;
-}
-.reader-shell.active .scan-guide{display:flex}
-.scan-guide-box{
-    width:200px;
-    height:200px;
-    border:2px solid var(--gold);
-    border-radius:16px;
-    box-shadow:0 0 0 9999px rgba(14,7,26,.32);
-    position:relative;
-}
-.scan-guide-label{
-    position:absolute;
-    bottom:-28px;
-    left:50%;
-    transform:translateX(-50%);
-    white-space:nowrap;
-    padding:4px 10px;
-    border-radius:999px;
-    background:rgba(24,13,39,.88);
-    color:var(--gold);
-    font-size:10px;
-    font-weight:800;
+    object-fit:cover !important;
 }
 #reader__dashboard_section_csr button,#reader button{
     border:0!important;border-radius:8px!important;background:var(--primary)!important;
@@ -930,13 +902,14 @@ tbody tr:hover td{background:#fbf9fe}
                 <span id="scannerStatusText">Ready to scan customer QR code.</span>
             </div>
 
+            <div class="camera-picker">
+                <select id="cameraSelect" class="form-control" aria-label="Select camera">
+                    <option value="">Auto camera (Rear / Default)</option>
+                </select>
+            </div>
+
             <div class="reader-shell" id="readerShell">
                 <div id="reader"></div>
-                <div class="scan-guide" aria-hidden="true">
-                    <div class="scan-guide-box">
-                        <span class="scan-guide-label">Scanning QR Code...</span>
-                    </div>
-                </div>
             </div>
 
             <p class="scanner-help">
@@ -1073,6 +1046,7 @@ tbody tr:hover td{background:#fbf9fe}
     customerDirectory.forEach(c => { directoryByUid[c.uid] = c; });
 
     const readerShell = document.getElementById('readerShell');
+    const cameraSelect = document.getElementById('cameraSelect');
     const scannerStatus = document.getElementById('scannerStatus');
     const scannerStatusText = document.getElementById('scannerStatusText');
     const startScanBtn = document.getElementById('startScanBtn');
@@ -1188,15 +1162,36 @@ tbody tr:hover td{background:#fbf9fe}
         return typeof Html5Qrcode !== 'undefined';
     }
 
+    async function populateCameras() {
+        if (!cameraSelect || typeof Html5Qrcode === 'undefined') return;
+        try {
+            const cameras = await Html5Qrcode.getCameras();
+            if (!Array.isArray(cameras) || cameras.length === 0) return;
+
+            const currentVal = cameraSelect.value;
+            cameraSelect.innerHTML = '<option value="">Auto camera (Rear / Default)</option>';
+            cameras.forEach((cam, idx) => {
+                const opt = document.createElement('option');
+                opt.value = cam.id;
+                opt.textContent = cam.label || ('Camera ' + (idx + 1));
+                cameraSelect.appendChild(opt);
+            });
+
+            if (currentVal && Array.from(cameraSelect.options).some(o => o.value === currentVal)) {
+                cameraSelect.value = currentVal;
+            } else {
+                const backCam = cameras.find(c => /back|rear|environment/i.test(c.label || ''));
+                if (backCam) cameraSelect.value = backCam.id;
+            }
+        } catch (_) {}
+    }
+
     async function unlockVideoPreview() {
         const vid = document.querySelector('#reader video');
         if (!vid) return false;
         vid.setAttribute('playsinline', 'true');
         vid.setAttribute('autoplay', 'true');
         vid.muted = true;
-        vid.style.display = 'block';
-        vid.style.width = '100%';
-        vid.style.height = 'auto';
         try { await vid.play(); } catch (_) {}
         return vid.videoWidth > 0 || vid.readyState >= 2;
     }
@@ -1215,24 +1210,20 @@ tbody tr:hover td{background:#fbf9fe}
             return;
         }
 
-        if (!html5QrCode) {
-            html5QrCode = new Html5Qrcode('reader', { verbose: false });
-        }
+        const readerEl = document.getElementById('reader');
+        if (readerEl) readerEl.innerHTML = '';
+
+        html5QrCode = new Html5Qrcode('reader', { verbose: false });
 
         const qrConfig = {
             fps: 12,
-            qrbox: { width: 220, height: 220 },
+            qrbox: { width: 210, height: 210 },
             disableFlip: false
         };
 
-        let cameraSource = { facingMode: { ideal: 'environment' } };
-        try {
-            const cameras = await Html5Qrcode.getCameras();
-            if (Array.isArray(cameras) && cameras.length > 0) {
-                const backCam = cameras.find(c => /back|rear|environment/i.test(c.label || ''));
-                cameraSource = backCam ? backCam.id : cameras[cameras.length - 1].id;
-            }
-        } catch (_) {}
+        await populateCameras();
+        const selectedId = cameraSelect ? cameraSelect.value : '';
+        const cameraSource = selectedId || { facingMode: { ideal: 'environment' } };
 
         setScannerState('scanning', 'Requesting camera permission...');
         startScanBtn.disabled = true;
@@ -1278,6 +1269,7 @@ tbody tr:hover td{background:#fbf9fe}
             await html5QrCode.stop();
             await html5QrCode.clear();
         } catch (e) {}
+        html5QrCode = null;
         isScanning = false;
         startScanBtn.disabled = false;
         stopScanBtn.disabled = true;
@@ -1285,6 +1277,13 @@ tbody tr:hover td{background:#fbf9fe}
             setScannerState('', 'Scanner stopped.');
         }
     }
+
+    cameraSelect?.addEventListener('change', async () => {
+        if (isScanning) {
+            await stopScanner();
+            await startScanner();
+        }
+    });
 
     qrFileInput.addEventListener('change', async (e) => {
         const file = e.target.files && e.target.files[0];
@@ -1296,12 +1295,13 @@ tbody tr:hover td{background:#fbf9fe}
             return;
         }
 
-        if (!html5QrCode) {
-            html5QrCode = new Html5Qrcode('reader', { verbose: false });
-        }
         if (isScanning) {
             await stopScanner();
         }
+        const readerEl = document.getElementById('reader');
+        if (readerEl) readerEl.innerHTML = '';
+        html5QrCode = new Html5Qrcode('reader', { verbose: false });
+
         setScannerState('scanning', 'Reading QR image...');
         try {
             const decodedText = await html5QrCode.scanFile(file, true);
@@ -1369,12 +1369,7 @@ tbody tr:hover td{background:#fbf9fe}
         if (e.target === slipModal) slipModal.classList.remove('open');
     });
 
-    const isMessenger = /FBAN|FBAV|Messenger/i.test(navigator.userAgent || '');
-    if (!isMessenger) {
-        startScanner();
-    } else {
-        setScannerState('scanning', 'Messenger browser detected: tap Start Camera or Upload QR Image.');
-    }
+    waitForHtml5Qr().then((ok) => { if (ok) populateCameras(); });
 })();
 </script>
 </body>
