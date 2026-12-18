@@ -668,13 +668,11 @@ button,a{-webkit-tap-highlight-color:transparent}
     background:#140b22;
     overflow:hidden;
 }
-#reader,
-#reader > div{
+#reader{
     width:100% !important;
     height:100% !important;
 }
-#reader video,
-#reader canvas{
+#reader video{
     display:block !important;
     width:100% !important;
     height:100% !important;
@@ -1069,6 +1067,7 @@ tbody tr:hover td{background:#fbf9fe}
 
     let html5QrCode = null;
     let isScanning = false;
+    let isStarting = false;
     let isHandlingScan = false;
 
     function showToast(msg) {
@@ -1179,9 +1178,6 @@ tbody tr:hover td{background:#fbf9fe}
 
             if (currentVal && Array.from(cameraSelect.options).some(o => o.value === currentVal)) {
                 cameraSelect.value = currentVal;
-            } else {
-                const backCam = cameras.find(c => /back|rear|environment/i.test(c.label || ''));
-                if (backCam) cameraSelect.value = backCam.id;
             }
         } catch (_) {}
     }
@@ -1197,16 +1193,19 @@ tbody tr:hover td{background:#fbf9fe}
     }
 
     async function startScanner() {
-        if (isScanning) return;
+        if (isScanning || isStarting) return;
+        isStarting = true;
 
         if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
             setScannerState('failed', 'HTTPS and a modern browser (Chrome/Safari) are required for camera access.');
+            isStarting = false;
             return;
         }
 
         const ready = await waitForHtml5Qr();
         if (!ready) {
             setScannerState('failed', 'QR library failed to load. Use Upload QR Image.');
+            isStarting = false;
             return;
         }
 
@@ -1215,46 +1214,65 @@ tbody tr:hover td{background:#fbf9fe}
 
         html5QrCode = new Html5Qrcode('reader', { verbose: false });
 
+        const selectedId = cameraSelect ? cameraSelect.value : '';
+        const sourcesToTry = selectedId
+            ? [selectedId, { facingMode: 'environment' }, { facingMode: 'user' }]
+            : [{ facingMode: 'environment' }, { facingMode: 'user' }];
+
         const qrConfig = {
-            fps: 12,
-            qrbox: { width: 210, height: 210 },
+            fps: 10,
+            qrbox: { width: 200, height: 200 },
             disableFlip: false
         };
-
-        await populateCameras();
-        const selectedId = cameraSelect ? cameraSelect.value : '';
-        const cameraSource = selectedId || { facingMode: { ideal: 'environment' } };
 
         setScannerState('scanning', 'Requesting camera permission...');
         startScanBtn.disabled = true;
 
-        try {
-            await html5QrCode.start(
-                cameraSource,
-                qrConfig,
-                (decodedText) => { handleDecodedQr(decodedText); },
-                () => {}
-            );
-            isScanning = true;
-            stopScanBtn.disabled = false;
-            readerShell?.classList.add('active');
+        let started = false;
+        let lastErr = null;
 
-            const hasFrames = await unlockVideoPreview();
-            setScannerState(
-                'scanning',
-                hasFrames
-                    ? 'Camera live — itapat ang QR sa loob ng box.'
-                    : 'Camera active — naghihintay ng video frame...'
-            );
-        } catch (err) {
+        for (const src of sourcesToTry) {
+            try {
+                await html5QrCode.start(
+                    src,
+                    qrConfig,
+                    (decodedText) => { handleDecodedQr(decodedText); },
+                    () => {}
+                );
+                started = true;
+                break;
+            } catch (err) {
+                lastErr = err;
+                try { await html5QrCode.clear(); } catch (_) {}
+                html5QrCode = new Html5Qrcode('reader', { verbose: false });
+            }
+        }
+
+        isStarting = false;
+
+        if (!started) {
             isScanning = false;
             readerShell?.classList.remove('active');
             startScanBtn.disabled = false;
             stopScanBtn.disabled = true;
-            const name = (err && err.name) ? err.name : 'CameraError';
-            const msg = (err && err.message) ? err.message : 'Camera permission blocked or unavailable.';
+            const name = (lastErr && lastErr.name) ? lastErr.name : 'CameraError';
+            const msg = (lastErr && lastErr.message) ? lastErr.message : 'Camera permission blocked or unavailable.';
             setScannerState('failed', 'Camera error (' + name + '): ' + msg);
+            return;
         }
+
+        isScanning = true;
+        stopScanBtn.disabled = false;
+        readerShell?.classList.add('active');
+
+        const hasFrames = await unlockVideoPreview();
+        await populateCameras();
+        setScannerState(
+            'scanning',
+            hasFrames
+                ? 'Camera live — itapat ang QR sa loob ng box.'
+                : 'Camera active — naghihintay ng video frame...'
+        );
     }
 
     async function stopScanner() {
@@ -1368,8 +1386,6 @@ tbody tr:hover td{background:#fbf9fe}
     slipModal.addEventListener('click', (e) => {
         if (e.target === slipModal) slipModal.classList.remove('open');
     });
-
-    waitForHtml5Qr().then((ok) => { if (ok) populateCameras(); });
 })();
 </script>
 </body>
