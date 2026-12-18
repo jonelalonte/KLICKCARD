@@ -770,16 +770,6 @@ tbody tr:hover td{background:#fbf9fe}
 <?php require_once __DIR__ . '/../includes/header.php'; ?>
 
 <main class="merchant-page">
-    <div class="page-heading">
-        <div class="heading-title">
-            <h1>Merchant Dashboard</h1>
-            <p>Scan customer KLICKCard QR codes and record member discount transactions.</p>
-        </div>
-        <div class="heading-badge">
-            <i class="fa-solid fa-shield-halved"></i>
-            <span><?= h($storeName) ?></span>
-        </div>
-    </div>
 
     <section class="hero">
         <div class="hero-content">
@@ -792,7 +782,6 @@ tbody tr:hover td{background:#fbf9fe}
                 <div><strong>Card:</strong> <?= h($merchantCard) ?></div>
                 <div><strong>Status:</strong> <span class="status-pill <?= h($statusClass) ?>"><span class="status-dot"></span><?= h($merchantStatus) ?></span></div>
             </div>
-            <a href="../auth/logout.php" class="btn-hero"><i class="fa-solid fa-right-from-bracket"></i> Logout</a>
         </div>
     </section>
 
